@@ -74,18 +74,17 @@ func handleConnectorProperties(value interface{}, apiData interface{}, _ *schema
 
 		normalized, isComplex := normalizeComplexProperty(propMap)
 		if isComplex {
-			// Complex property: type becomes "json", value is nested jsonencode.
-			buf.WriteString(fmt.Sprintf("      \"%s\": {\n", key))
-			buf.WriteString("          \"type\": \"json\",\n")
-
-			innerJSON, nestedVars := formatComplexPropertyValue(normalized, varPrefix, resourceName, key, def.Metadata.ResourceType)
-			buf.WriteString(fmt.Sprintf("          \"value\": %s\n", innerJSON))
+			// The provider and DaVinci API expect complex properties directly
+			// under the property key. Wrapping them in value/jsonencode prevents
+			// the API from applying the nested properties (issue #174).
+			complexProperty, nestedVars := formatComplexProperty(normalized, varPrefix, resourceName, key, def.Metadata.ResourceType)
+			buf.WriteString(fmt.Sprintf("      \"%s\": %s", key, complexProperty))
 			extractedVars = append(extractedVars, nestedVars...)
 
 			if i < len(validKeys)-1 {
-				buf.WriteString("      },\n")
+				buf.WriteString(",\n")
 			} else {
-				buf.WriteString("      }\n")
+				buf.WriteString("\n")
 			}
 		} else {
 			// Simple property: existing {type, value} handling.
@@ -292,14 +291,14 @@ func isNestedSecret(_ string, propMap map[string]interface{}) bool {
 	return false
 }
 
-// formatComplexPropertyValue processes a complex property's nested properties
-// and renders them as a jsonencode({...}) expression. Metadata fields
-// (displayName, preferredControlType, info, etc.) are stripped — only "value"
-// and "secure" (for secrets) are preserved. Secret values are replaced with
-// Terraform variable references.
+// formatComplexProperty processes a complex property's nested properties and
+// renders the complete property object with type "json" and direct properties.
+// Metadata fields (displayName, preferredControlType, info, etc.) are stripped —
+// only "value" and "secure" (for secrets) are preserved. Secret values are
+// replaced with Terraform variable references.
 //
-// Returns the formatted jsonencode string and any extracted variables.
-func formatComplexPropertyValue(propMap map[string]interface{}, prefix, resourceName, parentKey, resourceType string) (string, []core.ExtractedVariable) {
+// Returns the formatted property object and any extracted variables.
+func formatComplexProperty(propMap map[string]interface{}, prefix, resourceName, parentKey, resourceType string) (string, []core.ExtractedVariable) {
 	nestedProps, ok := propMap["properties"].(map[string]interface{})
 	if !ok || len(nestedProps) == 0 {
 		// No nested properties — strip metadata and encode the remaining fields.
@@ -312,11 +311,12 @@ func formatComplexPropertyValue(propMap map[string]interface{}, prefix, resource
 				cleaned[k] = v
 			}
 		}
-		jsonBytes, err := json.Marshal(cleaned)
+		cleaned["type"] = "json"
+		jsonBytes, err := json.MarshalIndent(cleaned, "      ", "    ")
 		if err != nil {
 			return "null", nil
 		}
-		return fmt.Sprintf("jsonencode(%s)", string(jsonBytes)), nil
+		return string(jsonBytes), nil
 	}
 
 	// Sort nested property keys for deterministic output.
@@ -397,10 +397,11 @@ func formatComplexPropertyValue(propMap map[string]interface{}, prefix, resource
 		cleanedProps[nk] = entry
 	}
 
-	// Build nested jsonencode() expression.
-	// hclwrite.Format correctly re-indents nested jsonencode() calls when
-	// the entire properties attribute is emitted as a single TokenIdent.
+	// Build the complex property directly inside the outer jsonencode call.
+	// This preserves the provider's {type, properties} contract while allowing
+	// Terraform traversals in nested values.
 	outerMap := map[string]interface{}{
+		"type":       "json",
 		"properties": cleanedProps,
 	}
 	jsonBytes, err := json.MarshalIndent(outerMap, "          ", "    ")
@@ -410,9 +411,8 @@ func formatComplexPropertyValue(propMap map[string]interface{}, prefix, resource
 
 	// Swap each quoted bare-ref placeholder for its bare traversal token —
 	// the bare form is not representable as a Go string through the marshal
-	// above, so placeholders are materialized post-marshal, before the
-	// jsonencode(...) wrap.
-	return fmt.Sprintf("jsonencode(%s)", core.MaterializeBareRefs(string(jsonBytes))), extractedVars
+	// above, so placeholders are materialized post-marshal.
+	return core.MaterializeBareRefs(string(jsonBytes)), extractedVars
 }
 
 // listConnectorInstances implements list-then-get: lists all connector instances
