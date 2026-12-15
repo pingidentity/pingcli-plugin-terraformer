@@ -1,0 +1,3 @@
+```release-note:bug
+`resource/pingone_davinci_connector_instance`: Fixed complex connector properties such as OIDC `customAuth` being incorrectly wrapped in `value = jsonencode(...)`. Exported configurations now place `properties` directly on the complex property object, matching the DaVinci API contract and allowing connector properties to be populated on apply.
+```

@@ -742,6 +742,45 @@ func TestIsNestedSecretNonPatternNames(t *testing.T) {
 	}
 }
 
+func TestHandleConnectorPropertiesComplex_CustomAuthMatchesProviderShape(t *testing.T) {
+	props := map[string]interface{}{
+		"customAuth": map[string]interface{}{
+			"type": "array",
+			"properties": map[string]interface{}{
+				"clientId": map[string]interface{}{
+					"type":  "string",
+					"value": "client-id",
+				},
+				"clientSecret": map[string]interface{}{
+					"type":   "string",
+					"secure": true,
+					"value":  "******",
+				},
+			},
+		},
+	}
+
+	result, err := handleConnectorProperties(props, &mockAPIData{Name: "OIDC & OAuth IdP"}, &schema.AttributeDefinition{}, &schema.ResourceDefinition{
+		Metadata: schema.ResourceMetadata{ResourceType: "pingone_davinci_connector_instance"},
+	})
+	require.NoError(t, err)
+
+	wrapped, ok := result.(core.TransformResultWithVariables)
+	require.True(t, ok)
+	rawHCL, ok := wrapped.Value.(core.RawHCLValue)
+	require.True(t, ok)
+
+	output := string(rawHCL)
+	assert.Contains(t, output, `"customAuth": {`)
+	assert.Contains(t, output, `"type": "json"`)
+	assert.Contains(t, output, `"properties": {`)
+	assert.Contains(t, output, `var.davinci_connection_OIDC_0020__0026__0020_OAuth_0020_IdP_customAuth_clientId`)
+	assert.Contains(t, output, `var.davinci_connection_OIDC_0020__0026__0020_OAuth_0020_IdP_customAuth_clientSecret`)
+	assert.NotContains(t, output, `"value": jsonencode(`,
+		"provider issue #1449: customAuth properties must not be wrapped in value/jsonencode")
+	require.Len(t, wrapped.Variables, 2)
+}
+
 func TestHandleConnectorPropertiesComplexVariables(t *testing.T) {
 	apiData := struct{ Name string }{Name: "Apple Login"}
 	props := map[string]interface{}{
