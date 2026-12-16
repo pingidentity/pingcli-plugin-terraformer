@@ -39,7 +39,12 @@ homebrew_casks:
       post:
         install_steps: |
           on_macos do
-            run "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "{{ .StagedPath }}/pingcli-terraformer"]
+            if_path_exists "{{ .StagedPath }}/pingcli-terraformer_{{ .Version }}_darwin_arm64" do
+              run "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "{{ .StagedPath }}/pingcli-terraformer_{{ .Version }}_darwin_arm64"]
+            end
+            if_path_exists "{{ .StagedPath }}/pingcli-terraformer_{{ .Version }}_darwin_amd64" do
+              run "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "{{ .StagedPath }}/pingcli-terraformer_{{ .Version }}_darwin_amd64"]
+            end
           end
     repository:
       owner: "pingidentity"

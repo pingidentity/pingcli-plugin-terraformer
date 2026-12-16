@@ -1,0 +1,3 @@
+```release-note:bug
+Fixed the Homebrew cask quarantine-removal hook targeting a nonexistent `pingcli-terraformer` file. The hook now targets the architecture-specific downloaded artifact name, allowing cask installation to complete on macOS ARM64 and Intel.
+```
